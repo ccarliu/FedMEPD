@@ -13,9 +13,7 @@ from utils.fl_utils import apply_morphological_operations
 import numpy as np
 import nibabel as nib
 
-import random
-
-import glob
+from .splits import read_site, training_ids, volume_paths
 
 HGG = []
 LGG = []
@@ -35,30 +33,10 @@ test_transforms = 'Compose([NumpyType((np.float32, np.int64)),])'
 
 class Brats_train(Dataset):
     def __init__(self, transforms='', root=None, modal='all', num_cls=4, train_file='', all_ = False, partial = 1):
-        
-        # train_file = train_file[modal]
-        # path = '/disk3/qd/edFL/data/BRATS2020_Training_none_npy/sp1+8/'
-        # data_file_path = os.path.join(path, train_file)
-        data_file_path = train_file
-        
-        with open(data_file_path, 'r') as f:
-            datalist = [i.strip() for i in f.readlines()]
-        datalist.sort()
-        random.seed(3)
-        random.shuffle(datalist)
-
-        if not all_:
-            print(datalist)
-            datalist = datalist[:int(len(datalist) * 0.6 * partial)]
-
-        volpaths = []
-        files = glob.glob(os.path.join(root, "vol", "*.npy"))
-        for dataname in datalist:
-            for file in files:
-                if dataname in file:
-                    volpaths.append(file)
-
-        self.volpaths = volpaths    # 获得所有的vol数据路径
+        if all_:
+            raise ValueError("Use the training partition only")
+        datalist = training_ids(train_file, partial)
+        self.volpaths = volume_paths(root, datalist)
         self.transforms = eval(transforms or 'Identity()')
         self.names = datalist
         self.num_cls = num_cls
@@ -111,28 +89,12 @@ class Brats_train(Dataset):
         return len(self.volpaths)
 
 class Brats_test(Dataset):
-    def __init__(self, transforms='', root=None, modal='all', test_file='test.txt', all_ = False):
-        data_file_path = os.path.join(root, test_file)
-        with open(data_file_path, 'r') as f:
-            datalist = [i.strip() for i in f.readlines()]
-        datalist.sort()
-        random.seed(3)
-        random.shuffle(datalist)
-
-        if not all_:
-            print(datalist)
-            datalist = datalist[int(len(datalist) * 0.6):]
-
-
-        volpaths = []
-        files = glob.glob(os.path.join(root, "vol", "*.npy"))
-        for dataname in datalist:
-            for file in files:
-                if dataname in file:
-                    volpaths.append(file)
-        for l in volpaths:
-            print(l.split("/")[-1])
-        self.volpaths = volpaths
+    def __init__(self, transforms='', root=None, modal='all', test_file='test.txt',
+                 all_=False, *, split='test'):
+        if all_ or split not in ('val', 'test'):
+            raise ValueError("Evaluation requires a val or test partition")
+        datalist = read_site(os.path.join(root, test_file))[split]
+        self.volpaths = volume_paths(root, datalist)
         self.transforms = eval(transforms or 'Identity()')
         self.names = datalist
 
@@ -176,37 +138,11 @@ class Brats_test(Dataset):
 class GLB_Brats_train(Dataset):
     def __init__(self, transforms='', root=None, modal='all', num_cls=4, train_file='train.txt', all_ = False, partial = 1, aug = False):
         self.aug = aug
-        data_file_path = train_file # os.path.join(root, train_file)
-
-        with open(data_file_path, 'r') as f:
-            datalist = [i.strip() for i in f.readlines()]
-        datalist.sort()
-
-        datalist.sort()
-        random.seed(3)
-        random.shuffle(datalist)
-        
-        if not all_:
-            datalist = datalist[:int(len(datalist) * 0.6 * partial)]
-
-        volpaths = []
-        #for dataname in datalist:
-        #    volpaths.append(os.path.join(root, 'vol', dataname+'_vol.npy'))
-
-        files = glob.glob(os.path.join(root, "vol", "*.npy"))
-        for dataname in datalist:
-            for file in files:
-                if dataname in file:
-                    volpaths.append(file)
-
-        self.random_idx = []
-        for l in range(len(datalist)):
-            self.random_idx.append(np.random.rand())
-
-            
-        #for l in volpaths:
-        #    print(l.split("/")[-1])
-        self.volpaths = volpaths    # 获得所有的vol数据路径
+        if all_:
+            raise ValueError("Use the training partition only")
+        datalist = training_ids(train_file, partial)
+        self.volpaths = volume_paths(root, datalist)
+        self.random_idx = [np.random.rand() for _ in datalist]
         self.transforms = eval(transforms or 'Identity()')
         self.names = datalist
         self.num_cls = num_cls
