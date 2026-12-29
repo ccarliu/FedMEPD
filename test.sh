@@ -1,11 +1,13 @@
-'''
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-1_round_779_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 1
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-2_round_749_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 2
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-3_round_749_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 3
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-4_round_569_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 4
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-5_round_779_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 5
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-6_round_929_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 6
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-7_round_929_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 7
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/client-8_round_719_model_best.pth --setting_options c8 --gpus 1 --fl 1 --maskid 8
-'''
-python3 LC_RF_inference.py --resume_path ./results/brats18_results/model_files/server_model_best.pth --setting_options c8 --gpus 1 --fl 0 --maskid 0
+#!/usr/bin/env bash
+set -eu
+data=${1:?Usage: bash test.sh DATA_ROOT YEAR SITE CHECKPOINT}
+year=${2:?Choose BRATS2018 or BRATS2020}
+site=${3:?Choose 0 for the server or 1 through 8 for a client}
+weights=${4:?Provide the validation-selected checkpoint from the new run}
+case "$site" in
+    0) fl=0 ;;
+    [1-8]) fl=1 ;;
+    *) echo "Invalid site" >&2; exit 1 ;;
+esac
+python3 LC_RF_inference.py --datapath "$data" --dataname "$year" \
+    --resume_path "$weights" --setting_options c8 --gpus 1 --fl "$fl" --maskid "$site"

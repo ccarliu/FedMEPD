@@ -1,4 +1,4 @@
-from asyncore import write
+from dataset.splits import site_files, split_plan, metadata, check_checkpoint
 from subprocess import check_output
 from tabnanny import check
 import torch
@@ -291,42 +291,17 @@ if __name__ == '__main__':
              [False, True, False, False], [False, False, False, True], [True,  True,  True, True], [True,  True,  True, True]]
         mask_name = ['m1111', 'm1110', 'm1011', 'm1100', 'm0011', 'm0100', 'm0001', 'm1111', 'm1111']
     
-    if "c8" in args.setting_options:
-        if args.dataname == "BRATS2020":
-            args.train_file = {'glb':"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/server.csv", 
-                                    1:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c1.csv", 
-                                    2:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c2.csv", 
-                                    3:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c3.csv", 
-                                    4:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c4.csv",
-                                    5:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c5.csv", 
-                                    6:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c6.csv", 
-                                    7:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c7.csv", 
-                                    8:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/20_c8_heter_modalnum/c8.csv"}
-        else:
-            args.train_file = {'glb':"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/server.csv", 
-                                    1:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c1.csv", 
-                                    2:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c2.csv", 
-                                    3:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c3.csv", 
-                                    4:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c4.csv",
-                                    5:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c5.csv", 
-                                    6:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c6.csv", 
-                                    7:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c7.csv", 
-                                    8:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c8.csv"}
-    else:
-        args.train_file = {'glb':"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/glb.csv", 
-                1:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/c1.csv", 
-                2:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/c2.csv", 
-                3:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/c3.csv", 
-                4:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/c4.csv",
-                5:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/c5.csv", 
-                6:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/c6.csv"
-                }
+    rosters = site_files(args.dataname, args.setting_options, args.client_num)
+    plan = split_plan(rosters)
+    split_meta = {i: metadata(args.dataname, args.setting_options, i, parts)
+                  for i, parts in plan.items()}
+    logging.info('Site-local 6/2/2 partitions: %s', split_meta)
+    args.train_file = dict(rosters)
+    args.train_file['glb'] = args.train_file.pop(0)
 
-        args.valid_file = "/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/val.csv"
-        args.test_file = "/apdcephfs_cq10/share_1290796/lh/FedMEMA/FedMEMA_pure_code/split/18_c4_c6/test.csv"
-    
+    # Entry zero belongs to the server. Client c1 uses entry one in inference.
+    masks = masks[1:]
     masks_torch = torch.from_numpy(np.array(masks))
-    mask_name = ['flair', 't1ce', 't1', 't2']
     logging.info(masks_torch.int())
 
     ########## setting seed for deterministic
@@ -355,7 +330,7 @@ if __name__ == '__main__':
     lr_schedule = LR_Scheduler(args.lr, args.c_rounds)
     ########## FL setting ##########
     # define dataset, model, optimizer for each clients 
-    dataloader_clients, validloader_clients, testloader_clients = [], [], []
+    dataloader_clients, validloader_clients = [], []
     model_clients = []
     optimizer_clients = []
     exp_avg_clients = []
@@ -398,9 +373,8 @@ if __name__ == '__main__':
         data_loader = DataLoader(dataset=data_set, batch_size=args.batch_size,
                                 pin_memory=True, shuffle=True, worker_init_fn=init_fn)
         valid_set = Brats_test(transforms=args.test_transforms, root=args.datapath, 
-                                modal=chose_modal, test_file=lc_train_file)
+                                modal=chose_modal, test_file=lc_train_file, split='val')
         valid_loader = DataLoader(dataset=valid_set, batch_size=1, shuffle=False, num_workers=0, pin_memory=True)
-        test_loader = valid_loader
         
         # Set Optimizer for the local model update
         net = copy.deepcopy(client_model)   
@@ -412,7 +386,6 @@ if __name__ == '__main__':
         optimizer_clients.append(optimizer)
         dataloader_clients.append(data_loader)
         validloader_clients.append(valid_loader)
-        testloader_clients.append(test_loader)
         logging.info('Client-{} : Brats dataset with modal {}'.format(client_idx+1, masks[client_idx]))
         logging.info('the length of Brats dataset is {} : {}'.format(len(data_set), len(valid_set)))
 
@@ -425,9 +398,8 @@ if __name__ == '__main__':
     glb_trainloader = DataLoader(dataset=glb_dataset, batch_size=1, num_workers=8,
                                 pin_memory=True, shuffle=True, worker_init_fn=init_fn)
     glb_validset = Brats_test(transforms=args.test_transforms, root=args.datapath, 
-                                modal='all', test_file=glb_train_file)
+                                modal='all', test_file=glb_train_file, split='val')
     glb_validloader = DataLoader(dataset=glb_validset, batch_size=1, shuffle=False, num_workers=0, pin_memory=True)
-    glb_testloader = glb_validloader
     logging.info('Global : Brats dataset with all modal')
     logging.info('the length of Brats dataset is {} : {}'.format(len(glb_dataset), len(glb_validset)))
 
@@ -445,10 +417,10 @@ if __name__ == '__main__':
     if args.resume != 0:
         
         ckpt = torch.load(args.modelfile_path + '/last.pth')
-        
+        check_checkpoint(ckpt, split_meta)
         for client_i in range(args.client_num):
-            model_clients[i].load_state_dict(clients_dict[client_i])
-            optimizer_clients[i].load_state_dict(clients_optim_dict[client_i])
+            model_clients[client_i].load_state_dict(ckpt['clients_dict'][client_i])
+            optimizer_clients[client_i].load_state_dict(ckpt['clients_optim_dict'][client_i])
 
         server_model.load_state_dict(ckpt["server"])
         optimizer_server.load_state_dict(ckpt["os"]), 
@@ -462,11 +434,10 @@ if __name__ == '__main__':
         
         print("load best result: {}, {}, {}, {}.".format(best_dice, best_dices[0], best_dices[1], best_dices[2]))
         print(best_dices)
-        ckpt = torch.load(args.modelfile_path + "/" + str(args.start_round-1) + '_weight.pth')
-        client_weights_per = ckpt["weight"]
-        client_count_per = ckpt["count"]
-
         exp_avg = ckpt["exp_avg"]
+        weights = torch.load(args.modelfile_path + "/" + str(args.start_round-1) + '_weight.pth')
+        client_weights_per = weights["weight"]
+        client_count_per = weights["count"]
     
 
     Xscale_list = ['x1', 'x2', 'x3', 'x4', 'x1_4']
@@ -568,11 +539,11 @@ if __name__ == '__main__':
                 global_Fs[scale] = (torch.from_numpy(cls_protos)).float()
             
 
-        ##### Eval the model after aggregation and 10 round
+        # Select checkpoints using validation scores only.
         if (round+1)%args.eval==0:
-            logging.info('-'*20 + 'Test All the Models per 10 round'+ '-'*20)
+            logging.info('Validate client and server models')
             with torch.no_grad():
-                # test clients
+                # Validate clients
                 results = []
                 branch_num = args.client_num // args.num_devices
                 if branch_num % args.num_devices:
@@ -591,7 +562,7 @@ if __name__ == '__main__':
                         if c >= args.client_num:
                             break
                         
-                        results.append(pool.apply_async(local_test, (args, validloader_clients[c], model_clients[c], args.local_devices[c], 'BRATS2020', global_Fs, masks[c],)))
+                        results.append(pool.apply_async(local_test, (args, validloader_clients[c], model_clients[c], args.local_devices[c], args.dataname, global_Fs, masks[c],)))
                 
                     pool.close()
                     pool.join()
@@ -607,16 +578,17 @@ if __name__ == '__main__':
                     if best_dices[c] < avgdice_score:
                         best_dices[c] = avgdice_score
                         torch.save({
+                            'split_meta': split_meta[c+1],
                             'round': round+1,
                             'dice': dice_score,
                             'state_dict': c_model.state_dict(),
                             'proto' :global_Fs
                         }, args.modelfile_path + '/client-%d_round_%d_model_best.pth'%(c+1, round))
 
-                # test server
-                logging.info('-'*15+' Test the Global Model '+'-'*15)
+                # Validate server
+                logging.info('Validate global model')
                 mask = [True, True, True, True]
-                glbdice = global_test(glb_validloader, server_model, args.device, 'BRATS2020', mask)
+                glbdice = global_test(glb_validloader, server_model, args.device, args.dataname, mask)
                 avg_glbdice = sum(glbdice)/len(glbdice)
                 logging.info('--- Eval at round_{}, Avg_Scores: {:.4f}, cls_Dice: {}'
                                 .format((round), avg_glbdice*100, glbdice))
@@ -625,17 +597,18 @@ if __name__ == '__main__':
                 if best_dice < avg_glbdice:
                     best_dice = avg_glbdice
                     torch.save({
+                        'split_meta': split_meta[0],
                         'round': round+1,
                         'dice': glbdice,
                         'state_dict': server_model.state_dict()
-                    }, args.modelfile_path + '/sever_model_best.pth')
+                    }, args.modelfile_path + '/server_model_best.pth')
 
         
         downloadGLBweights(glb_w, model_clients, copy.deepcopy(client_count_per))
         logging.info('*'*10+'FL train a round total time: {:.4f} hours'.format((time.time() - start)/3600)+'*'*10)
         if (round+1)%args.eval == 0:
             torch.save({
-            
+            'split_meta': split_meta,
             'round': round + 1,
             
             "clients_dict": [model_clients[client_i].state_dict() for client_i in range(args.client_num)],

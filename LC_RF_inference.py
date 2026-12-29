@@ -20,6 +20,7 @@ from utils.predict import AverageMeter, softmax_output_dice_class4, softmax_outp
 from utils import criterions
 from dataset.data_utils import init_fn
 from dataset.datasets import Brats_test
+from dataset.splits import site_files, split_plan, metadata, check_checkpoint
 import csv
 
 
@@ -179,9 +180,10 @@ if __name__ == '__main__':
     
     args.save_root = 'test_results'
     partID = args.maskid
-    # args.resume_path = "/data3/tp_qd/FedMEMA_96/results/cl_rf_cn3_c3_07052236/model_files/model_e740_0.6952.pth"
-    args.version = args.resume_path.split('/')[3]
-    name = args.resume_path.split('/')[-1].split('.')[0]
+    if not args.resume_path:
+        raise ValueError('Provide a checkpoint path')
+    args.version = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(args.resume_path))))
+    name = os.path.splitext(os.path.basename(args.resume_path))[0]
     # timestamp = datetime.now().strftime("%m%d%H%M")
     args.save_path = args.save_root + '/' + str(args.version) #   + "_temp" # + '_%s'%(timestamp)
     print(args.save_path, name)
@@ -211,36 +213,16 @@ if __name__ == '__main__':
     model = model.to(args.device)
         
     
-    # logging.info('Valid Dice : ', checkpoint['dice'])
-    args.test_file = "/apdcephfs_cq10/share_1290796/lh/dataset/BRATS2018_Training_none_npy/split_4c_1g_1v_1t/test.csv"
-    args.train_file = {0:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/server.csv", 
-                            1:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c1.csv", 
-                            2:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c2.csv", 
-                            3:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c3.csv", 
-                            4:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c4.csv",
-                            5:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c5.csv", 
-                            6:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c6.csv", 
-                            7:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c7.csv", 
-                            8:"/apdcephfs_cq10/share_1290796/lh/FedMEMA/split/18_c8_heter_modalnum/c8.csv"}
-    
-
-    # args.test_file = '/apdcephfs/share_1290796/lh/BRATS2020_Training_none_npy/split_0/test.txt'
-    # args.test_file = "/disk3/qd/edFL/data/BRATS2020_Training_none_npy/split_50/test.txt"
+    rosters = site_files(args.dataname, args.setting_options)
+    if partID not in rosters or args.fl != int(partID != 0):
+        raise ValueError("Use --maskid 0 --fl 0 for server or --maskid CLIENT --fl 1")
+    plan = split_plan(rosters)
+    expected = metadata(args.dataname, args.setting_options, partID, plan[partID])
+    args.test_file = rosters[partID]
     args.chose_modal = 'all'
-    if "m3" in args.setting_options or "m1" in args.setting_options:
-        args.test_file = "/apdcephfs_cq10/share_1290796/lh/FedMEMA/split_4c_1g_1v_1t/test.csv"
-        test_set = Brats_test(transforms=args.test_transforms, root=args.datapath, modal=args.chose_modal, test_file=args.test_file, all_ = True)
-    elif "m2" == args.setting_options:
-        args.test_file = "/apdcephfs_cq10/share_1290796/lh/FedMEMA/split_6c_1g_1v_1t/test.csv"
-        test_set = Brats_test(transforms=args.test_transforms, root=args.datapath, modal=args.chose_modal, test_file=args.test_file, all_ = True)
-    elif "c8" in args.setting_options:
-        test_set = Brats_test(transforms=args.test_transforms, root=args.datapath, modal=args.chose_modal, test_file=args.train_file[partID])
-    else:
-        args.test_file = "/apdcephfs_cq10/share_1290796/lh/FedMEMA/split_6c_1g_1v_1t/test.csv"
-        test_set = Brats_test(transforms=args.test_transforms, root=args.datapath, modal=args.chose_modal, test_file=args.test_file, all_ = True)
-
-    modal_list = ['flair', 't1ce', 't1', 't2']
-    
+    test_set = Brats_test(transforms=args.test_transforms, root=args.datapath,
+                          modal=args.chose_modal, test_file=args.test_file, split='test')
+    logging.info('Held-out test partition: %s', expected)
     test_loader = DataLoader(dataset=test_set, batch_size=1, shuffle=False, num_workers=0, pin_memory=True)
     
     logging.info(str(args))
@@ -253,22 +235,18 @@ if __name__ == '__main__':
     scale_list = ['x1','x2','x3','x4']
     
     ########## resume model from checkpoint
-    if args.resume_path is not None:
-        checkpoint = torch.load(args.resume_path, map_location=args.device)
-        if "last" in args.resume_path:
-            if partID != 0:
-                model.load_state_dict(checkpoint["c"+str(partID)])
-                result_file = open(os.path.join(args.save_path, "last_" + str(partID) + ".csv"), "w") 
-                csv_writer = csv.writer(result_file)
-            else:
-                model.load_state_dict(checkpoint["server"])
-                result_file = open(os.path.join(args.save_path, "last_" + str(partID) + ".csv"), "w") 
-                csv_writer = csv.writer(result_file)
-        else:
-            model.load_state_dict(checkpoint['state_dict'])
-            result_file = open(os.path.join(args.save_path, name + ".csv"), "w") 
-            csv_writer = csv.writer(result_file)
-    
+    checkpoint = torch.load(args.resume_path, map_location=args.device)
+    if "clients_dict" in checkpoint:
+        # A resumed run stores one manifest per site in last.pth.
+        check_checkpoint({"split_meta": checkpoint.get("split_meta", {}).get(partID)}, expected)
+        state = checkpoint["clients_dict"][partID-1] if partID else checkpoint["server"]
+        name += "_" + str(partID)
+    else:
+        check_checkpoint(checkpoint, expected)
+        state = checkpoint["state_dict"]
+    model.load_state_dict(state)
+    result_file = open(os.path.join(args.save_path, name + ".csv"), "w", newline="")
+    csv_writer = csv.writer(result_file)
 
     result_store_path = os.path.join(args.save_path, str(partID))
     # os.mkdir(result_store_path, exist_ok=True)
@@ -276,20 +254,12 @@ if __name__ == '__main__':
     pathlib.Path(result_store_path).mkdir(parents=True, exist_ok=True) 
 
     if args.fl != 0:
-        try:
-            globalFS = checkpoint["proto"]
-        except:
-            for i in range(4):
-                path = args.resume_path.split('model')[0]
-                glbX_path = os.path.join(path, 'glb_x'+str(i+1)+'.npy')
-                glbX = np.load(glbX_path)   # [3, 4, C]
-                globalFS[scale_list[i]] = torch.from_numpy(glbX)
-        
+        globalFS = checkpoint["global_Fs"] if "clients_dict" in checkpoint else checkpoint["proto"]
     ### test the model
     model.eval()
     with torch.no_grad():
         logging.info(' ########## test the model ########## ')
-        test_dice_score = local_test(args, test_loader, model, args.device, 'BRATS2018', globalFS, mask, csv_writer, result_store_path)
+        test_dice_score = local_test(args, test_loader, model, args.device, args.dataname, globalFS, mask, csv_writer, result_store_path)
         result_file.close()
         test_avg_dice = sum(test_dice_score)/len(test_dice_score)
         logging.info('--- Test Avg_Scores: {:.4f}, cls_Dice: {}'.format(test_avg_dice*100, test_dice_score))
